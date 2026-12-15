@@ -88,8 +88,8 @@ Write-Host "Dataset Power BI actualizado: $powerBiCsv ($($detalleCompleto.Count)
 
 # 4. Reporte visual HTML imprimible (Cryo-Blue)
 $totalMes = $detalleMes.Count
-$pendMes  = ($detalleMes | Where-Object { $_.estado -eq 'pendiente' }).Count
-$factMes  = ($detalleMes | Where-Object { $_.estado -eq 'facturado' }).Count
+$pendMes  = ($detalleMes | Where-Object { $_.estado -ieq 'pendiente' }).Count
+$factMes  = ($detalleMes | Where-Object { $_.estado -ieq 'facturado' }).Count
 $montoMes = ($detalleMes | Measure-Object -Property monto_total -Sum).Sum
 if ($null -eq $montoMes) { $montoMes = 0 }
 

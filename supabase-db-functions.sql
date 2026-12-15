@@ -268,20 +268,22 @@ GRANT EXECUTE ON FUNCTION public.buscar_formularios(TEXT, TEXT, TEXT, INTEGER) T
 GRANT EXECUTE ON FUNCTION public.obtener_resumen_backup() TO authenticated;
 
 -- ════════════════════════════════════════════════════════════════
--- 8. VISTA PARA POWER BI (Sin blobs base64 para carga ultrarrápida)
+-- 8. VISTA PARA POWER BI (Columnas ordenadas, texto limpio, sin blobs base64)
 -- ════════════════════════════════════════════════════════════════
-CREATE OR REPLACE VIEW public.vw_powerbi_formularios AS
+DROP VIEW IF EXISTS public.vw_powerbi_formularios CASCADE;
+
+CREATE VIEW public.vw_powerbi_formularios AS
 WITH base AS (
   SELECT
     fi.id,
     'Intervención'::TEXT AS tipo,
     fi.numero,
     fi.usuario_id,
-    fi.cliente,
-    fi.direccion,
-    COALESCE(fi.tipo_servicio, 'General') AS subtipo_servicio,
+    TRIM(COALESCE(fi.cliente, 'Sin cliente')) AS cliente,
+    TRIM(COALESCE(fi.direccion, '')) AS direccion,
+    TRIM(COALESCE(fi.tipo_servicio, 'General')) AS subtipo_servicio,
     0::NUMERIC AS monto_total,
-    COALESCE(fi.estado, 'pendiente') AS estado,
+    CASE WHEN fi.estado = 'facturado' THEN 'Facturado' ELSE 'Pendiente' END AS estado,
     COALESCE(jsonb_array_length(fi.fotos), 0) AS cantidad_fotos,
     fi.created_at,
     (fi.created_at AT TIME ZONE 'America/Santo_Domingo') AS fecha_local
@@ -292,24 +294,31 @@ WITH base AS (
     CASE WHEN fm.tipo_solicitud = 'suministro' THEN 'Suministro' ELSE 'Materiales' END AS tipo,
     fm.numero,
     fm.usuario_id,
-    fm.cliente,
-    fm.direccion,
-    COALESCE(fm.tipo_solicitud, 'pedido') AS subtipo_servicio,
+    TRIM(COALESCE(fm.cliente, 'Sin cliente')) AS cliente,
+    TRIM(COALESCE(fm.direccion, '')) AS direccion,
+    TRIM(COALESCE(fm.tipo_solicitud, 'pedido')) AS subtipo_servicio,
     COALESCE(fm.total, 0)::NUMERIC AS monto_total,
-    COALESCE(fm.estado, 'pendiente') AS estado,
+    CASE WHEN fm.estado = 'facturado' THEN 'Facturado' ELSE 'Pendiente' END AS estado,
     COALESCE(jsonb_array_length(fm.fotos), 0) AS cantidad_fotos,
     fm.created_at,
     (fm.created_at AT TIME ZONE 'America/Santo_Domingo') AS fecha_local
   FROM public.formularios_materiales fm
 )
 SELECT
-  b.id,
-  b.tipo,
   b.numero,
+  b.tipo,
   b.fecha_local::DATE AS fecha,
-  EXTRACT(YEAR FROM b.fecha_local)::INTEGER AS anio,
-  EXTRACT(MONTH FROM b.fecha_local)::INTEGER AS mes,
-  TO_CHAR(b.fecha_local, 'YYYY-MM') AS periodo_mes,
+  TO_CHAR(b.fecha_local, 'HH24:MI') AS hora,
+  TRIM(COALESCE(p.nombre, 'Sin nombre')) AS tecnico,
+  b.cliente,
+  b.estado,
+  b.monto_total,
+  b.subtipo_servicio,
+  CASE
+    WHEN EXTRACT(HOUR FROM b.fecha_local) < 12 THEN 'Mañana (00-11h)'
+    WHEN EXTRACT(HOUR FROM b.fecha_local) < 18 THEN 'Tarde (12-17h)'
+    ELSE 'Noche (18-23h)'
+  END AS franja_horaria,
   CASE EXTRACT(ISODOW FROM b.fecha_local)::INTEGER
     WHEN 1 THEN 'Lunes'
     WHEN 2 THEN 'Martes'
@@ -319,23 +328,21 @@ SELECT
     WHEN 6 THEN 'Sábado'
     WHEN 7 THEN 'Domingo'
   END AS dia_semana,
-  TO_CHAR(b.fecha_local, 'HH24:MI') AS hora,
-  EXTRACT(HOUR FROM b.fecha_local)::INTEGER AS hora_numero,
-  CASE
-    WHEN EXTRACT(HOUR FROM b.fecha_local) < 12 THEN 'Mañana (00-11h)'
-    WHEN EXTRACT(HOUR FROM b.fecha_local) < 18 THEN 'Tarde (12-17h)'
-    ELSE 'Noche (18-23h)'
-  END AS franja_horaria,
-  COALESCE(p.nombre, 'Sin nombre') AS tecnico,
-  COALESCE(p.email, '') AS tecnico_email,
-  COALESCE(p.rol, 'empleado') AS tecnico_rol,
-  COALESCE(b.cliente, 'Sin cliente') AS cliente,
-  COALESCE(b.direccion, '') AS direccion,
-  b.subtipo_servicio,
-  b.monto_total,
-  b.estado,
+  TO_CHAR(b.fecha_local, 'YYYY-MM') || ' (' ||
+    CASE EXTRACT(MONTH FROM b.fecha_local)::INTEGER
+      WHEN 1 THEN 'Ene' WHEN 2 THEN 'Feb' WHEN 3 THEN 'Mar'
+      WHEN 4 THEN 'Abr' WHEN 5 THEN 'May' WHEN 6 THEN 'Jun'
+      WHEN 7 THEN 'Jul' WHEN 8 THEN 'Ago' WHEN 9 THEN 'Sep'
+      WHEN 10 THEN 'Oct' WHEN 11 THEN 'Nov' WHEN 12 THEN 'Dic'
+    END || ')' AS periodo_mes,
   b.cantidad_fotos,
-  b.created_at
+  b.direccion,
+  TRIM(COALESCE(p.email, '')) AS tecnico_email,
+  EXTRACT(YEAR FROM b.fecha_local)::INTEGER AS anio,
+  EXTRACT(MONTH FROM b.fecha_local)::INTEGER AS mes,
+  EXTRACT(HOUR FROM b.fecha_local)::INTEGER AS hora_numero,
+  b.created_at,
+  b.id
 FROM base b
 LEFT JOIN public.profiles p ON p.id = b.usuario_id;
 
@@ -373,8 +380,8 @@ BEGIN
     v.tecnico_email,
     v.tipo,
     COUNT(*) AS total_formularios,
-    COUNT(*) FILTER (WHERE v.estado = 'pendiente') AS pendientes,
-    COUNT(*) FILTER (WHERE v.estado = 'facturado') AS facturados,
+    COUNT(*) FILTER (WHERE v.estado = 'Pendiente') AS pendientes,
+    COUNT(*) FILTER (WHERE v.estado = 'Facturado') AS facturados,
     COALESCE(SUM(v.monto_total), 0)::NUMERIC AS monto_total,
     MIN(v.hora) AS primera_hora,
     MAX(v.hora) AS ultima_hora,
