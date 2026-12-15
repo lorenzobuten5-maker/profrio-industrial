@@ -231,17 +231,29 @@ async function generatePDFIntervencion() {
   y = Math.max(eqEndY, ty) + 2;
 
   // ---- OBSERVACIONES + PEDIDO DE MATERIALES ----
-  doc.rect(8, y, colW, 20, 'D');
-  doc.rect(8 + colW, y, colW, 20, 'D');
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5);
+  const obs = doc.splitTextToSize(getVal('ta-observaciones'), colW - 4);
+  const ped = doc.splitTextToSize(getVal('ta-pedido-materiales'), colW - 4);
+  const maxObsLines = Math.max(obs.length, ped.length, 1);
+  const obsBoxH = Math.max(20, maxObsLines * 3.5 + 10);
+  if (y + obsBoxH > 250) {
+    doc.addPage();
+    y = pdfHeader(doc, num);
+  }
+  doc.rect(8, y, colW, obsBoxH, 'D');
+  doc.rect(8 + colW, y, colW, obsBoxH, 'D');
   doc.setFontSize(7); doc.setFont('helvetica', 'bold');
   doc.text('OBSERVACIONES:', 10, y + 4);
   doc.text('PEDIDO DE MATERIALES:', 10 + colW, y + 4);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5);
-  const obs = doc.splitTextToSize(getVal('ta-observaciones'), colW - 4);
-  const ped = doc.splitTextToSize(getVal('ta-pedido-materiales'), colW - 4);
   doc.text(obs, 10, y + 9);
   doc.text(ped, 10 + colW, y + 9);
-  y += 22;
+  y += obsBoxH + 2;
+
+  if (y > 255) {
+    doc.addPage();
+    y = pdfHeader(doc, num);
+  }
 
   // ---- FIRMAS ----
   const sigW = (W - 16) / 2 - 8;
@@ -480,26 +492,30 @@ async function generatePDFMateriales() {
     if (!cant && !desc && !precio) return;
     total += parseFloat(rowTotal || 0);
 
+    const descLines = doc.splitTextToSize(String(desc), colWidths[1] - 3);
+    const rowH = Math.max(6, descLines.length * 3.6 + 2.4);
+
     // Salto de página inteligente si la tabla desborda
-    if (y > 265) {
+    if (y + rowH > 270) {
       doc.addPage();
       y = pdfHeader(doc, num);
       y = drawTableHeader(y);
+      doc.setTextColor(0, 0, 0); doc.setFont('helvetica', 'normal'); doc.setFontSize(7);
     }
 
     const bg = idx % 2 === 0 ? [248, 250, 252] : [255, 255, 255];
     doc.setFillColor(...bg);
-    doc.rect(startX, y, W - 16, 6, 'F');
+    doc.rect(startX, y, W - 16, rowH, 'F');
     doc.setDrawColor(220); doc.setLineWidth(0.1);
-    doc.rect(startX, y, W - 16, 6, 'D');
+    doc.rect(startX, y, W - 16, rowH, 'D');
     let cx3 = startX;
-    [cant, desc, precio, rowTotal].forEach((v, i) => {
+    [cant, descLines, precio, rowTotal].forEach((v, i) => {
       const align = (i === 2 || i === 3) ? 'right' : (i === 0 ? 'center' : 'left');
-      const textX = align === 'right' ? cx3 + colWidths[i] - 1 : (align === 'center' ? cx3 + colWidths[i] / 2 : cx3 + 1);
-      doc.text(String(v), textX, y + 4, { align });
+      const textX = align === 'right' ? cx3 + colWidths[i] - 1 : (align === 'center' ? cx3 + colWidths[i] / 2 : cx3 + 1.5);
+      doc.text(i === 1 ? v : String(v), textX, y + 4, { align });
       cx3 += colWidths[i];
     });
-    y += 6;
+    y += rowH;
   });
 
   // Total
@@ -516,7 +532,10 @@ async function generatePDFMateriales() {
 
   // ---- OBSERVACIONES (SECCIÓN COMPLETA AHORA INCLUIDA) ----
   const obsValue = getVal('ta-observaciones');
-  if (y > 230) {
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(7);
+  const obsLines = doc.splitTextToSize(obsValue || 'Ninguna observación registrada.', W - 22);
+  const obsMatH = Math.max(20, obsLines.length * 3.6 + 11);
+  if (y + obsMatH > 250) {
     doc.addPage();
     y = pdfHeader(doc, num);
   }
@@ -524,15 +543,14 @@ async function generatePDFMateriales() {
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(200, 215, 230);
   doc.setLineWidth(0.3);
-  doc.rect(8, y, W - 16, 20, 'FD');
+  doc.rect(8, y, W - 16, obsMatH, 'FD');
 
   doc.setFontSize(7.5); doc.setFont('helvetica', 'bold'); doc.setTextColor(12, 35, 64);
   doc.text('OBSERVACIONES:', 11, y + 4.5);
 
   doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(30, 41, 59);
-  const obsLines = doc.splitTextToSize(obsValue || 'Ninguna observación registrada.', W - 22);
   doc.text(obsLines, 11, y + 9);
-  y += 24;
+  y += obsMatH + 4;
 
   // ---- FIRMAS (CON FONDO BLANCO GARANTIZADO) ----
   if (y > 235) {

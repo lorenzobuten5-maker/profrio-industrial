@@ -1,0 +1,13 @@
+# Secrets & local environment
+.env
+.env.local
+.env.*.local
+
+# Local database backups
+backups/
+
+# Dependencies & build caches
+node_modules/
+.wrangler/
+.DS_Store
+Thumbs.db

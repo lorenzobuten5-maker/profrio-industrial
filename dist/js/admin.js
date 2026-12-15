@@ -370,16 +370,66 @@ async function cargarUsuariosOnline() {
    ────────────────────────────────────────── */
 async function cargarFormulariosStats() {
   try {
+    const container = document.getElementById('forms-stats-container');
+    if (!container) return;
+    container.innerHTML = '';
+
+    // Intentar usar el procedimiento RPC optimizado en Supabase (1 sola consulta)
+    let statsRows = null;
+    try {
+      const { data: rpcData, error: rpcErr } = await window.supabaseClient.rpc('get_admin_dashboard_stats');
+      if (!rpcErr && Array.isArray(rpcData)) {
+        statsRows = rpcData;
+      }
+    } catch (_) { /* Fallback a consultas individuales */ }
+
+    if (statsRows) {
+      if (statsRows.length === 0) {
+        container.innerHTML = `<p style="color:var(--gray-400);text-align:center;padding:2rem;">No hay empleados registrados.</p>`;
+        return;
+      }
+      statsRows.forEach(p => {
+        const totalInterv = Number(p.total_intervenciones || 0);
+        const totalMat    = Number(p.total_materiales || 0);
+        const sNombre     = window.sanitizeHTML ? window.sanitizeHTML(p.nombre || 'Usuario') : (p.nombre || 'Usuario');
+        const sEmail      = window.sanitizeHTML ? window.sanitizeHTML(p.email || '') : (p.email || '');
+        const initials    = (p.nombre || 'U').substring(0, 2).toUpperCase();
+
+        const div = document.createElement('div');
+        div.className = 'forms-stat-card';
+        div.innerHTML = `
+          <div class="forms-stat-header">
+            <div class="forms-stat-avatar">${window.sanitizeHTML ? window.sanitizeHTML(initials) : initials}</div>
+            <div class="forms-stat-info">
+              <strong>${sNombre}</strong>
+              <span class="forms-stat-email">${sEmail}</span>
+            </div>
+          </div>
+          <div class="forms-stat-body">
+            <div class="forms-stat-counts">
+              <div class="forms-stat-count">
+                <span class="count-number">${totalInterv}</span>
+                <span class="count-label">Intervenciones</span>
+              </div>
+              <div class="forms-stat-count">
+                <span class="count-number">${totalMat}</span>
+                <span class="count-label">Materiales</span>
+              </div>
+            </div>
+            <a href="perfil.html?uid=${encodeURIComponent(p.usuario_id)}" class="btn btn-secondary btn-ver-perfil">Ver Perfil →</a>
+          </div>
+        `;
+        container.appendChild(div);
+      });
+      return;
+    }
+
     const { data: profiles, error } = await window.supabaseClient
       .from('profiles')
       .select('id, nombre, rol, email')
       .eq('rol', 'empleado')
       .order('nombre');
     if (error) throw error;
-
-    const container = document.getElementById('forms-stats-container');
-    if (!container) return;
-    container.innerHTML = '';
 
     if (!profiles || profiles.length === 0) {
       container.innerHTML = `<p style="color:var(--gray-400);text-align:center;padding:2rem;">No hay empleados registrados.</p>`;
@@ -399,17 +449,18 @@ async function cargarFormulariosStats() {
 
       const totalInterv  = c1 || 0;
       const totalMat     = c2 || 0;
-      const totalForms   = totalInterv + totalMat;
       const initials     = (p.nombre || 'U').substring(0, 2).toUpperCase();
+      const sNombre      = window.sanitizeHTML ? window.sanitizeHTML(p.nombre || 'Usuario') : (p.nombre || 'Usuario');
+      const sEmail       = window.sanitizeHTML ? window.sanitizeHTML(p.email || '') : (p.email || '');
 
       const div = document.createElement('div');
       div.className = 'forms-stat-card';
       div.innerHTML = `
         <div class="forms-stat-header">
-          <div class="forms-stat-avatar">${initials}</div>
+          <div class="forms-stat-avatar">${window.sanitizeHTML ? window.sanitizeHTML(initials) : initials}</div>
           <div class="forms-stat-info">
-            <strong>${p.nombre}</strong>
-            <span class="forms-stat-email">${p.email}</span>
+            <strong>${sNombre}</strong>
+            <span class="forms-stat-email">${sEmail}</span>
           </div>
         </div>
         <div class="forms-stat-body">
@@ -423,7 +474,7 @@ async function cargarFormulariosStats() {
               <span class="count-label">Materiales</span>
             </div>
           </div>
-          <a href="perfil.html?uid=${p.id}" class="btn btn-secondary btn-ver-perfil">Ver Perfil →</a>
+          <a href="perfil.html?uid=${encodeURIComponent(p.id)}" class="btn btn-secondary btn-ver-perfil">Ver Perfil →</a>
         </div>
       `;
       container.appendChild(div);
