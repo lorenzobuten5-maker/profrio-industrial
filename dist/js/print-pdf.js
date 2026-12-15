@@ -131,16 +131,16 @@ async function generatePDFIntervencion() {
   y += 8;
 
   // ---- CLIENTE ----
-  doc.rect(8, y, W - 16, 14, 'D');
-  y += 4;
+  doc.rect(8, y, W - 16, 16, 'D');
+  y += 5;
   pdfField(doc, y, 'Cliente:', getVal('inp-cliente'), 10, 110);
   pdfField(doc, y, 'Tel:', getVal('inp-telefono'), 125, 75);
-  y += 6;
+  y += 6.5;
   pdfField(doc, y, 'Dirección:', getVal('inp-direccion'), 10, 192);
-  y += 10;
+  y += 8.5;
 
   // ---- ROLES Y HORAS ----
-  doc.rect(8, y, W - 16, 14, 'D');
+  doc.rect(8, y, W - 16, 13, 'D');
   y += 3;
   const roles = [
     { chk: 'chk-tecnico', lbl: 'Técnico', hrs: getVal('inp-horas-tecnico') },
@@ -156,12 +156,21 @@ async function generatePDFIntervencion() {
     doc.line(rx + 25 + doc.getTextWidth('Hrs: '), y + 2.5, rx + 55, y + 2.5);
     rx += 65;
   });
-  y += 14;
+  y += 13;
 
   // ---- EQUIPOS + TEMPERATURAS (2 columnas) ----
   const colW = (W - 16) / 2;
   const boxY = y;
-  y = pdfSectionTitle(doc, y, 'EQUIPOS', W / 2 + 0);
+
+  // Título columna izquierda: EQUIPOS (sin invadir columna derecha)
+  doc.setFillColor(12, 35, 64);
+  doc.rect(8, boxY, colW - 2, 6, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(7.5);
+  doc.setFont('helvetica', 'bold');
+  doc.text('EQUIPOS', 11, boxY + 4.2);
+  doc.setTextColor(0, 0, 0);
+  y = boxY + 10;
 
   const equipos = [
     { id: 'chk-aires', lbl: 'Chequeo de aires acondicionados' },
@@ -176,35 +185,33 @@ async function generatePDFIntervencion() {
     { id: 'chk-cambio-solenoide', lbl: 'Cambio de solenoide' },
     { id: 'chk-cambio-abanico', lbl: 'Cambio de abanico' }
   ];
-  const eqStartY = y;
-  equipos.forEach((e, i) => {
+  equipos.forEach(e => {
     pdfCheckbox(doc, 11, y, e.lbl, getChk(e.id));
     y += 5;
   });
   const eqEndY = y;
 
-  // Columna derecha: Temperaturas
-  let ty = boxY;
-  ty = pdfSectionTitle(doc, ty, 'TEMPERATURA NEVERA Y CUARTO FRÍO', W);
-  // Re-position title for right column
+  // Columna derecha: Temperaturas (encabezado solo en su mitad)
   doc.setFillColor(12, 35, 64);
-  doc.rect(8 + colW, boxY, colW, 6, 'F');
+  doc.rect(8 + colW + 2, boxY, colW - 2, 6, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(6.5);
   doc.setFont('helvetica', 'bold');
-  doc.text('TEMPERATURA NEVERA Y CUARTO FRÍO', 8 + colW + 2, boxY + 4.2);
+  doc.text('TEMPERATURA NEVERA Y CUARTO FRÍO', 8 + colW + 4, boxY + 4.2);
   doc.setTextColor(0, 0, 0);
-  ty = boxY + 8;
+  let ty = boxY + 8;
 
   // Subheaders NEVERA / CUARTO FRÍO
+  const rightX = 8 + colW + 2;
+  const rightW = colW - 2;
   doc.setFillColor(230, 240, 255);
-  doc.rect(8 + colW, ty, colW / 2, 5, 'F');
-  doc.rect(8 + colW + colW / 2, ty, colW / 2, 5, 'F');
+  doc.rect(rightX, ty, rightW / 2, 5, 'F');
+  doc.rect(rightX + rightW / 2, ty, rightW / 2, 5, 'F');
   doc.setFontSize(6.5); doc.setFont('helvetica', 'bold'); doc.setTextColor(12, 35, 64);
-  doc.text('NEVERA', 8 + colW + colW / 4, ty + 3.5, { align: 'center' });
-  doc.text('CUARTO FRÍO', 8 + colW + colW * 3 / 4, ty + 3.5, { align: 'center' });
+  doc.text('NEVERA', rightX + rightW / 4, ty + 3.5, { align: 'center' });
+  doc.text('CUARTO FRÍO', rightX + rightW * 3 / 4, ty + 3.5, { align: 'center' });
   doc.setTextColor(0, 0, 0);
-  ty += 6;
+  ty += 6.5;
 
   const tempRows = [
     ['Congelado', getVal('inp-temp-congelado'), 'Vegetales', getVal('inp-cf-vegetales')],
@@ -215,16 +222,17 @@ async function generatePDFIntervencion() {
     ['Vegetales', getVal('inp-temp-vegetales-nev'), '', ''],
     ['Jugos', getVal('inp-temp-jugos'), '', '']
   ];
-  const cw4 = colW / 4;
-  const cx = 8 + colW;
+  const cw4 = rightW / 4;
   doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5);
   tempRows.forEach(row => {
-    doc.text(row[0] + ':', cx + 1, ty);
-    doc.text(row[1], cx + cw4 - 1, ty);
-    doc.setDrawColor(180); doc.line(cx + cw4 - 1, ty + 0.5, cx + cw4 + cw4 - 3, ty + 0.5);
-    doc.text(row[2] + ':', cx + cw4 * 2 + 1, ty);
-    doc.text(row[3], cx + cw4 * 3 - 1, ty);
-    doc.setDrawColor(180); doc.line(cx + cw4 * 3 - 1, ty + 0.5, cx + colW - 1, ty + 0.5);
+    doc.text(row[0] + ':', rightX + 1, ty);
+    doc.text(row[1], rightX + cw4 - 1, ty);
+    doc.setDrawColor(180); doc.line(rightX + cw4 - 1, ty + 0.5, rightX + cw4 * 2 - 3, ty + 0.5);
+    if (row[2]) {
+      doc.text(row[2] + ':', rightX + cw4 * 2 + 1, ty);
+      doc.text(row[3], rightX + cw4 * 3 - 1, ty);
+      doc.setDrawColor(180); doc.line(rightX + cw4 * 3 - 1, ty + 0.5, rightX + rightW - 1, ty + 0.5);
+    }
     ty += 5;
   });
 
