@@ -3,8 +3,9 @@
 .env.local
 .env.*.local
 
-# Local database backups
+# Local database backups & generated reports
 backups/
+reportes/
 
 # Dependencies & build caches
 node_modules/

@@ -266,3 +266,145 @@ GRANT EXECUTE ON FUNCTION public.get_admin_dashboard_stats() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_resumen_facturacion() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.buscar_formularios(TEXT, TEXT, TEXT, INTEGER) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.obtener_resumen_backup() TO authenticated;
+
+-- ════════════════════════════════════════════════════════════════
+-- 8. VISTA PARA POWER BI (Sin blobs base64 para carga ultrarrápida)
+-- ════════════════════════════════════════════════════════════════
+CREATE OR REPLACE VIEW public.vw_powerbi_formularios AS
+WITH base AS (
+  SELECT
+    fi.id,
+    'Intervención'::TEXT AS tipo,
+    fi.numero,
+    fi.usuario_id,
+    fi.cliente,
+    fi.direccion,
+    COALESCE(fi.tipo_servicio, 'General') AS subtipo_servicio,
+    0::NUMERIC AS monto_total,
+    COALESCE(fi.estado, 'pendiente') AS estado,
+    COALESCE(jsonb_array_length(fi.fotos), 0) AS cantidad_fotos,
+    fi.created_at,
+    (fi.created_at AT TIME ZONE 'America/Santo_Domingo') AS fecha_local
+  FROM public.formularios_intervencion fi
+  UNION ALL
+  SELECT
+    fm.id,
+    CASE WHEN fm.tipo_solicitud = 'suministro' THEN 'Suministro' ELSE 'Materiales' END AS tipo,
+    fm.numero,
+    fm.usuario_id,
+    fm.cliente,
+    fm.direccion,
+    COALESCE(fm.tipo_solicitud, 'pedido') AS subtipo_servicio,
+    COALESCE(fm.total, 0)::NUMERIC AS monto_total,
+    COALESCE(fm.estado, 'pendiente') AS estado,
+    COALESCE(jsonb_array_length(fm.fotos), 0) AS cantidad_fotos,
+    fm.created_at,
+    (fm.created_at AT TIME ZONE 'America/Santo_Domingo') AS fecha_local
+  FROM public.formularios_materiales fm
+)
+SELECT
+  b.id,
+  b.tipo,
+  b.numero,
+  b.fecha_local::DATE AS fecha,
+  EXTRACT(YEAR FROM b.fecha_local)::INTEGER AS anio,
+  EXTRACT(MONTH FROM b.fecha_local)::INTEGER AS mes,
+  TO_CHAR(b.fecha_local, 'YYYY-MM') AS periodo_mes,
+  CASE EXTRACT(ISODOW FROM b.fecha_local)::INTEGER
+    WHEN 1 THEN 'Lunes'
+    WHEN 2 THEN 'Martes'
+    WHEN 3 THEN 'Miércoles'
+    WHEN 4 THEN 'Jueves'
+    WHEN 5 THEN 'Viernes'
+    WHEN 6 THEN 'Sábado'
+    WHEN 7 THEN 'Domingo'
+  END AS dia_semana,
+  TO_CHAR(b.fecha_local, 'HH24:MI') AS hora,
+  EXTRACT(HOUR FROM b.fecha_local)::INTEGER AS hora_numero,
+  CASE
+    WHEN EXTRACT(HOUR FROM b.fecha_local) < 12 THEN 'Mañana (00-11h)'
+    WHEN EXTRACT(HOUR FROM b.fecha_local) < 18 THEN 'Tarde (12-17h)'
+    ELSE 'Noche (18-23h)'
+  END AS franja_horaria,
+  COALESCE(p.nombre, 'Sin nombre') AS tecnico,
+  COALESCE(p.email, '') AS tecnico_email,
+  COALESCE(p.rol, 'empleado') AS tecnico_rol,
+  COALESCE(b.cliente, 'Sin cliente') AS cliente,
+  COALESCE(b.direccion, '') AS direccion,
+  b.subtipo_servicio,
+  b.monto_total,
+  b.estado,
+  b.cantidad_fotos,
+  b.created_at
+FROM base b
+LEFT JOIN public.profiles p ON p.id = b.usuario_id;
+
+-- 9. FUNCIÓN: Reporte mensual estructurado por técnico y tipo
+CREATE OR REPLACE FUNCTION public.generar_reporte_mensual(
+  p_anio INTEGER DEFAULT NULL,
+  p_mes INTEGER DEFAULT NULL
+)
+RETURNS TABLE(
+  periodo_mes TEXT,
+  tecnico TEXT,
+  tecnico_email TEXT,
+  tipo TEXT,
+  total_formularios BIGINT,
+  pendientes BIGINT,
+  facturados BIGINT,
+  monto_total NUMERIC,
+  primera_hora TEXT,
+  ultima_hora TEXT,
+  hora_promedio TEXT
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_now TIMESTAMP := (NOW() AT TIME ZONE 'America/Santo_Domingo');
+  v_anio INTEGER := COALESCE(p_anio, EXTRACT(YEAR FROM v_now)::INTEGER);
+  v_mes  INTEGER := COALESCE(p_mes,  EXTRACT(MONTH FROM v_now)::INTEGER);
+BEGIN
+  RETURN QUERY
+  SELECT
+    v.periodo_mes,
+    v.tecnico,
+    v.tecnico_email,
+    v.tipo,
+    COUNT(*) AS total_formularios,
+    COUNT(*) FILTER (WHERE v.estado = 'pendiente') AS pendientes,
+    COUNT(*) FILTER (WHERE v.estado = 'facturado') AS facturados,
+    COALESCE(SUM(v.monto_total), 0)::NUMERIC AS monto_total,
+    MIN(v.hora) AS primera_hora,
+    MAX(v.hora) AS ultima_hora,
+    LPAD(FLOOR(AVG(v.hora_numero))::INTEGER::TEXT, 2, '0') || ':' ||
+      LPAD(ROUND((AVG(v.hora_numero) - FLOOR(AVG(v.hora_numero))) * 60)::INTEGER::TEXT, 2, '0') AS hora_promedio
+  FROM public.vw_powerbi_formularios v
+  WHERE v.anio = v_anio AND v.mes = v_mes
+  GROUP BY v.periodo_mes, v.tecnico, v.tecnico_email, v.tipo
+  ORDER BY total_formularios DESC, v.tecnico, v.tipo;
+END;
+$$;
+
+-- 10. FUNCIÓN: Exportar detalle limpio para Power BI (mes específico o histórico completo)
+CREATE OR REPLACE FUNCTION public.exportar_detalle_powerbi(
+  p_anio INTEGER DEFAULT NULL,
+  p_mes INTEGER DEFAULT NULL
+)
+RETURNS SETOF public.vw_powerbi_formularios
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT *
+  FROM public.vw_powerbi_formularios v
+  WHERE (p_anio IS NULL OR v.anio = p_anio)
+    AND (p_mes IS NULL OR v.mes = p_mes)
+  ORDER BY v.created_at DESC;
+$$;
+
+GRANT SELECT ON public.vw_powerbi_formularios TO authenticated;
+GRANT EXECUTE ON FUNCTION public.generar_reporte_mensual(INTEGER, INTEGER) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.exportar_detalle_powerbi(INTEGER, INTEGER) TO authenticated;
+
