@@ -100,19 +100,21 @@ async function cargarFormularios(usuarioId) {
   if (loadingEl) loadingEl.style.display = 'block';
   
   try {
-    const { data: intervenciones, count: countInt, error: err1 } = await window.supabaseClient
-      .from('formularios_intervencion')
-      .select('*', { count: 'exact' })
-      .eq('usuario_id', usuarioId)
-      .order('numero', { ascending: false })
-      .range(0, 999);
-      
-    const { data: materiales, count: countMat, error: err2 } = await window.supabaseClient
-      .from('formularios_materiales')
-      .select('*', { count: 'exact' })
-      .eq('usuario_id', usuarioId)
-      .order('numero', { ascending: false })
-      .range(0, 999);
+    // Solo columnas ligeras (evita descargar decenas de MB de fotos/firmas base64)
+    const [{ data: intervenciones, count: countInt, error: err1 }, { data: materiales, count: countMat, error: err2 }] = await Promise.all([
+      window.supabaseClient
+        .from('formularios_intervencion')
+        .select('id, numero, cliente, created_at', { count: 'exact' })
+        .eq('usuario_id', usuarioId)
+        .order('numero', { ascending: false })
+        .range(0, 999),
+      window.supabaseClient
+        .from('formularios_materiales')
+        .select('id, numero, cliente, created_at', { count: 'exact' })
+        .eq('usuario_id', usuarioId)
+        .order('numero', { ascending: false })
+        .range(0, 999)
+    ]);
       
     if (err1) throw err1;
     if (err2) throw err2;

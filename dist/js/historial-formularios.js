@@ -44,6 +44,7 @@ async function iniciarHistorial() {
   document.getElementById('folder-tab-todos')?.addEventListener('click', () => setCarpetaActive('todos', 'folder-tab-todos'));
 
   // Mode jefe UI & dropdown initialization
+  // Mode jefe UI & dropdown initialization
   if (perfilUsuario.rol === 'jefe') {
     const banner = document.getElementById('admin-banner-view');
     if (banner) banner.style.display = 'flex';
@@ -60,7 +61,6 @@ async function iniciarHistorial() {
         toolbarRow.appendChild(group);
       }
     }
-    await cargarMapaPerfiles();
   }
 
   // Inject status filter dropdown if not present in HTML
@@ -82,8 +82,11 @@ async function iniciarHistorial() {
     }
   }
 
-  // Cargar datos
-  await cargarHistorial();
+  // Cargar perfiles (si es jefe) e historial EN PARALELO para máxima velocidad
+  await Promise.all([
+    perfilUsuario.rol === 'jefe' ? cargarMapaPerfiles() : Promise.resolve(),
+    cargarHistorial()
+  ]);
 
   // Listeners de filtros y búsqueda (debounced)
   const searchInput = document.getElementById('search-input');
@@ -195,8 +198,13 @@ async function cargarHistorial() {
   if (emptyState) emptyState.style.display = 'none';
 
   try {
-    let q1 = window.supabaseClient.from('formularios_intervencion').select('*');
-    let q2 = window.supabaseClient.from('formularios_materiales').select('*');
+    // SOLO columnas ligeras necesarias para el historial (evita descargar ~42MB de fotos/firmas base64)
+    let q1 = window.supabaseClient
+      .from('formularios_intervencion')
+      .select('id, usuario_id, numero, cliente, tipo_servicio, estado, created_at');
+    let q2 = window.supabaseClient
+      .from('formularios_materiales')
+      .select('id, usuario_id, numero, cliente, total, tipo_solicitud, estado, created_at');
 
     // Empleado solo ve los suyos
     if (perfilUsuario.rol === 'empleado') {
@@ -205,8 +213,8 @@ async function cargarHistorial() {
     }
 
     const [res1, res2] = await Promise.all([
-      q1.order('created_at', { ascending: false }),
-      q2.order('created_at', { ascending: false })
+      q1.order('created_at', { ascending: false }).range(0, 999),
+      q2.order('created_at', { ascending: false }).range(0, 999)
     ]);
 
     if (res1.error) throw res1.error;

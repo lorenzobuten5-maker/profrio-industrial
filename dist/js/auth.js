@@ -60,14 +60,14 @@ async function initAuth() {
     const btnPerfil = document.getElementById('btn-ir-perfil');
     if (btnPerfil) btnPerfil.addEventListener('click', () => { window.location.href = 'perfil.html'; });
 
-    // Set user online on load
-    if (window.setOnline) {
-      await window.setOnline(profile.id);
-    }
-
-    // Store profile globally for other scripts
+    // Store profile globally for other scripts inmediatamente (sin esperar heartbeat de presencia)
     window.currentProfile = profile;
     window.authReady = true;
+
+    // Set user online en segundo plano sin bloquear el arranque de la página
+    if (window.setOnline) {
+      window.setOnline(profile.id).catch(() => {});
+    }
 
     // Auto-logout por inactividad
     if (window.initAutoLogout) {
