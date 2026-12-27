@@ -2,6 +2,7 @@
 .env
 .env.local
 .env.*.local
+CONTEXTO_IA_PRIVADO.md
 
 # Local database backups & generated reports
 backups/
