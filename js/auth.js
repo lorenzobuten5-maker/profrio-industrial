@@ -5,6 +5,13 @@ const ADMIN_SECRET_CODE = 'PROFRIO_ADMIN_2024';
 // Sin límite de cuentas — el acceso de jefe se controla con el código secreto
 
 async function initAuth() {
+  if (!window.supabaseClient && window.createSupabaseClientInstance) {
+    window.supabaseClient = window.createSupabaseClientInstance();
+  }
+  if (!window.supabaseClient) {
+    console.error('Supabase client no inicializado.');
+    return;
+  }
   const { data: { session } } = await window.supabaseClient.auth.getSession();
   const currentPath = window.location.pathname;
   const isIndex = currentPath.endsWith('/') || currentPath.endsWith('index.html');
@@ -105,6 +112,12 @@ async function handleLogin(email, password) {
   }
 
   try {
+    if (!window.supabaseClient && window.createSupabaseClientInstance) {
+      window.supabaseClient = window.createSupabaseClientInstance();
+    }
+    if (!window.supabaseClient) {
+      throw new Error('No se pudo conectar con el servicio de autenticación. Recarga la página e intenta de nuevo.');
+    }
     const { data, error } = await window.supabaseClient.auth.signInWithPassword({ email, password });
     if (error) {
       if (window.loginRateLimiter) window.loginRateLimiter.recordFail();
